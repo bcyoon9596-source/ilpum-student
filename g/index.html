@@ -124,6 +124,7 @@ function loadData(){
 }
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function clsName(c){ if(!c) return ''; const dup=CLS.filter(x=>x.name===c.name).length>1; if(!dup) return c.name; const key=t=>/물리|역학/.test(t)?'물리':/화학|물질/.test(t)?'화학':/생명|세포/.test(t)?'생명':/지구/.test(t)?'지구':''; const m=String(c.grade||'').match(/^고\d\s+(.+)$/); let sj=m?(key(m[1])||m[1]):''; if(!sj) sj=key((c.hws||[]).map(h=>h.book).join(' ')); return c.name+(sj?' · '+sj:''); }   // 12-03: 이름 같은 과목 반 구분
 const cls=()=>CLS.find(c=>c.id===st.cls), hw=()=>(cls()||{hws:[]}).hws.find(h=>h.id===st.hw);
 // 교재 목록에 없는 교재여도 멈추지 않게: 완자류는 쪽 범위만 보여 주고, 문제 번호형은 from~to 번호로 채움
 function bookType(h){const c=CAT[h.book]; return c?c.t:(String(h.book||'').indexOf('완자')===0?'w':'g');}
@@ -145,11 +146,11 @@ function render(){
     h=st.loadErr?`<div class="card"><h2>불러오지 못했어요</h2><div class="muted">인터넷 연결을 확인하고 다시 시도해 주세요.</div></div>`:`<div class="card"><div class="muted">불러오는 중…</div></div>`;
     bar=st.loadErr?`<span></span><button class="btn" id="retry">다시 시도</button>`:'';
   } else if(st.step===1){
-    h+=`<div class="card"><h2>반을 골라 주세요</h2><div class="grid" style="grid-template-columns:1fr 1fr">${CLS.map(c=>`<button class="pick ${c.id===st.cls?'on':''}" data-c="${c.id}">${esc(c.name)}</button>`).join('')}</div></div>`;
+    h+=`<div class="card"><h2>반을 골라 주세요</h2><div class="grid" style="grid-template-columns:1fr 1fr">${CLS.map(c=>`<button class="pick ${c.id===st.cls?'on':''}" data-c="${c.id}">${esc(clsName(c))}</button>`).join('')}</div></div>`;
     if(st.cls) h+=`<div class="card"><h2>이름을 골라 주세요</h2><div class="grid">${cls().students.map(n=>`<button class="pick ${n===st.name?'on':''}" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>`;
     bar=`<span class="muted">${st.name?esc(st.name)+' 학생':''}</span><button class="btn" id="next1" ${st.name?'':'disabled'}>다음</button>`;
   } else if(st.step===2){
-    h+=`<div class="card who"><div><b>${esc(st.name)}</b> <span class="muted">${esc(cls().name)}</span></div><button class="link" id="chg">내가 아니에요</button></div>`;
+    h+=`<div class="card who"><div><b>${esc(st.name)}</b> <span class="muted">${esc(clsName(cls()))}</span></div><button class="link" id="chg">내가 아니에요</button></div>`;
     if(!cls().hws.length) h+=`<div class="card"><h2>어떤 숙제인가요?</h2><div class="muted">아직 등록된 숙제가 없어요. 선생님께 말씀드려 주세요.</div></div>`;
     else h+=`<div class="card"><h2>어떤 숙제인가요?</h2>${cls().hws.map(x=>`<button class="pick hw ${x.id===st.hw?'on':''}" data-h="${x.id}">${(x.g||[]).includes(st.name)?'<span class="late">채점 가능</span>':''}${st.done[st.name+'|'+x.id]?'<span class="done">제출함 ✓</span>':''}<b>${esc(x.book)} ${rng(x)}</b><span>${esc(x.date)} 숙제${x.due?' · <b style="color:#d93838">검사 '+esc(x.due)+'</b>':''} · ${items(x).length}문제</span></button>`).join('')}</div>`;
     bar=`<button class="btn ghost" id="back">이전</button><button class="btn" id="next2" ${st.hw?'':'disabled'}>다음</button>`;
