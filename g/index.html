@@ -50,6 +50,7 @@ h2{font-size:17px;margin:0 0 12px}
 .ox{font:inherit;padding:10px 16px;border:1px solid #d5d9e0;background:#fff;border-radius:10px;cursor:pointer}
 .ox.o1.on{background:#1f8a4c;border-color:#1f8a4c;color:#fff}
 .ox.x1.on{background:var(--red);border-color:var(--red);color:#fff}
+.atx{font-size:16px;line-height:1.6;margin:2px 0 6px}.atx b{color:var(--red)}
 .aimg.zoom{max-width:none;width:180%}
 .aimg{max-width:100%;cursor:zoom-in;border:1px solid var(--line);border-radius:8px;margin:6px 0 8px;display:block}
 .res{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}
@@ -153,8 +154,18 @@ const MANY={'기출PICK 통합과학1':{315:9,634:10,646:9,683:10},'기출PICK �
 function fmtAns(v){return String(v).split('').map(showOpt).join(', ')}
 function loadGrade(){
   st.G=null; st.gErr=''; st.ga={}; st.gs={}; st.gIng=false; render();
-  google.script.run.withSuccessHandler(G=>{st.G=G; render();}).withFailureHandler(e=>{ if(String(e&&e.message||e).indexOf('no_book')>=0){ st.noAuto=st.hw; st.step=3; render(); return; } st.gErr=gradeErr(e); render();}).sGradeInfo({cls:st.cls,name:st.name,hid:st.hw});   // 정답 자료 없는 교재 → 일반 제출로
+  google.script.run.withSuccessHandler(G=>{st.G=G; render(); loadEx();}).withFailureHandler(e=>{ if(String(e&&e.message||e).indexOf('no_book')>=0){ st.noAuto=st.hw; st.step=3; render(); return; } st.gErr=gradeErr(e); render();}).sGradeInfo({cls:st.cls,name:st.name,hid:st.hw});   // 정답 자료 없는 교재 → 일반 제출로
 }
+// 일부만 한 숙제를 선생님이 채점 허용하면 서버가 남은 문제(G.un)만 알려 줌
+function gItems(){ const u=(st.G&&st.G.un)||[], its=items(hw()); return u.length?its.filter(i=>u.includes(i.k)):its; }
+// 정답 그림이 없는 서술형은 해설 사진을 뒤이어 불러옴(묶음 파일별로 2개씩)
+function exBox(k){ const G=st.G; return G.imgs[k]?`<img class="aimg" src="${G.imgs[k]}" alt="정답">`:(G.exBad||{})[k]?`<div class="muted">정답을 불러오지 못했어요. <button class="link" data-exre="1">다시 불러오기</button></div>`:`<div class="muted">정답 불러오는 중…</div>`; }
+function exDraw(ks){ document.querySelectorAll('[data-ex]').forEach(d=>{ if(ks.includes(d.dataset.ex)) d.innerHTML=exBox(d.dataset.ex); }); exBind(); }
+function exBind(){ document.querySelectorAll('[data-ex] .aimg').forEach(i=>i.onclick=()=>i.classList.toggle('zoom')); document.querySelectorAll('[data-exre]').forEach(b=>b.onclick=()=>{ st.G.exBad={}; exDraw([].concat(...(st.G.ex||[]))); loadEx(); }); }
+function loadEx(){ const G=st.G, a={cls:st.cls,name:st.name,hid:st.hw}, Q=((G&&G.ex)||[]).map(g=>g.filter(k=>!G.imgs[k])).filter(g=>g.length); G.exBad=G.exBad||{};
+  const next=()=>{ const g=Q.shift(); if(!g||st.G!==G) return; const done=r=>{ if(st.G!==G) return; g.forEach(k=>{ const v=((r&&r.imgs)||{})[k]; if(v) G.imgs[k]=v; else G.exBad[k]=1; }); exDraw(g); next(); };
+    google.script.run.withSuccessHandler(done).withFailureHandler(()=>done(null)).sGradeInfo(Object.assign({keys:g},a)); };
+  next(); next(); }
 function gradeErr(e){const m=String(e&&e.message||e); return m.indexOf('no_grant')>=0?'채점 허용 기간이 끝났거나 아직 허용되지 않았어요. 선생님께 말씀드려 주세요.':m.indexOf('no_student')>=0?'이름이 명단에 없어요. 선생님께 말씀드려 주세요.':m.indexOf('no_hw')>=0?'이 숙제가 지워졌어요.':'불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.'}
 function save(){try{localStorage.setItem('od_me_g',JSON.stringify({cls:st.cls,name:st.name,done:st.done,part:st.part}))}catch(e){}}
 function rng(h){return bookType(h)==='w'?`${h.from}~${h.to}쪽`:`${h.from}~${h.to}번`}
@@ -182,10 +193,11 @@ function render(){
     else h+=`<div class="card"><h2>어떤 숙제인가요?</h2>${cls().hws.map(x=>`<button class="pick hw ${x.id===st.hw?'on':''}" data-h="${x.id}">${(x.g||[]).includes(st.name)?'<span class="late">채점 가능</span>':''}${st.done[st.name+'|'+x.id]==='p'?'<span class="late">일부만 제출</span>':st.done[st.name+'|'+x.id]?'<span class="done">제출함 ✓</span>':''}<b>${esc(x.book)} ${rng(x)}</b><span>${esc(x.date)} 숙제${x.due?' · <b style="color:#d93838">검사 '+esc(x.due)+'</b>':''} · ${items(x).length}문제</span></button>`).join('')}</div>`;
     bar=`<button class="btn ghost" id="back">이전</button><button class="btn" id="next2" ${st.hw?'':'disabled'}>다음</button>`;
   } else if(st.step===5){
-    const x=hw(), its=items(x), G=st.G;
+    const x=hw(), its=gItems(), G=st.G, gp=!!(G&&(G.un||[]).length);
     h+=`<div class="card"><div class="muted">${esc(st.name)} · ${esc(x.date)} 숙제 · 늦은 숙제 채점</div><h2 style="margin:4px 0 2px">${esc(x.book)} ${rng(x)}</h2>`;
     if(!G){ h+= st.gErr?`<div class="note">${esc(st.gErr)}</div>`:`<div class="muted">채점 준비 중…</div>`; h+='</div>'; bar=`<button class="btn ghost" id="back5">이전</button><span></span>`; }
     else {
+      if(gp) h+=`<div class="note">지난번에 검사한 문제는 빼고 <b>남은 ${its.length}문제</b>만 채점해요.</div>`;
       h+=`<div class="muted">객관식은 <b>내가 쓴 답</b>을 고르세요. 서술형은 정답을 보고 맞았는지 직접 골라요. 답이 여러 개인 문제는 모두 누르세요. 정답 그림은 누르면 크게 보여요.</div>`;
       its.forEach(it=>{
         const k=it.k, t=G.types[k], lab=it.w?`${it.p}쪽 ${it.n}번`:`${it.n}번`;
@@ -195,7 +207,9 @@ function render(){
           const cur=st.ga[k]||'';
           h+=`<div class="opts">${opts.map(o=>`<button class="o ${cur.includes(o)?'on':''}" data-gk="${k}" data-go="${o}">${showOpt(o)}</button>`).join('')}</div>`;
         } else {
-          if(G.imgs[k]) h+=`<div style="overflow-x:auto"><img class="aimg" src="${G.imgs[k]}" alt="정답"></div>`;
+          if((G.txt||{})[k]) h+=`<div class="atx"><b>정답</b> ${esc(G.txt[k]).replace(/&lt;(\/?(?:sub|sup|u|i))&gt;/g,'<$1>')}</div>`;
+          if([].concat(...(G.ex||[])).includes(k)) h+=`<div style="overflow-x:auto" data-ex="${k}">${exBox(k)}</div>`;
+          else if(G.imgs[k]) h+=`<div style="overflow-x:auto"><img class="aimg" src="${G.imgs[k]}" alt="정답"></div>`;
           else h+=`<div class="muted" style="margin-bottom:6px">이 문제는 정답 자료가 없어요. 선생님께 확인받고 골라 주세요.</div>`;
           const v=st.gs[k];
           h+=`<div class="opts"><button class="ox o1 ${v==='o'?'on':''}" data-sk="${k}" data-sv="o">맞았어요</button><button class="ox x1 ${v==='x'?'on':''}" data-sk="${k}" data-sv="x">틀렸어요</button></div>`;
@@ -207,10 +221,10 @@ function render(){
       bar=`<button class="btn ghost" id="back5">이전</button><button class="btn" id="gsub" ${left||st.gIng?'disabled':''}>${st.gIng?'채점 중…':left?`남은 ${left}문제`:'채점하기'}</button>`;
     }
   } else if(st.step===6){
-    const x=hw(), R=st.R, its=items(x), wrongSet=new Set(R.wrong);
+    const x=hw(), R=st.R, its=gItems(), gp=!!(st.G&&(st.G.un||[]).length), wrongSet=new Set(R.wrong);
     const lab=k=>{const it=its.find(i=>i.k===k); return it?(it.w?`${it.p}쪽 ${it.n}번`:`${it.n}번`):k;};
     h+=`<div class="card" style="text-align:center"><div class="big">${R.wrong.length?'📝':'🎉'}</div><h2>채점 완료</h2>
-      <div class="sum" style="text-align:left"><b>${esc(st.name)}</b> · ${esc(x.book)} ${rng(x)}<br>${its.length}문제 중 <b style="color:var(--red)">${R.wrong.length}개</b> 틀렸어요. 선생님께 바로 전달됐어요.</div></div>`;
+      <div class="sum" style="text-align:left"><b>${esc(st.name)}</b> · ${esc(x.book)} ${rng(x)}<br>${gp?'남은 ':''}${its.length}문제 중 <b style="color:var(--red)">${R.wrong.length}개</b> 틀렸어요. 선생님께 바로 전달됐어요.</div></div>`;
     if(R.wrong.length) h+=`<div class="card"><h2>틀린 문제</h2>${R.wrong.map(k=>`<div class="res"><span>${lab(k)}</span><span>${R.correct[k]?'정답 '+fmtAns(R.correct[k]):'서술형'}</span></div>`).join('')}</div>`;
     bar=`<span></span><button class="btn ghost" id="home">처음으로</button>`;
   } else if(st.step===3){
@@ -253,16 +267,16 @@ function bind(){
   on('#next1',()=>{save(); st.step=2; render()});
   on('#chg',()=>{st.step=1; render()});
   on('#next2',()=>{const x=hw(); enter(); if(x&&(x.g||[]).includes(st.name)&&st.noAuto!==st.hw){st.step=5; loadGrade();} else {st.step=3; render()}});
-  document.querySelectorAll('.aimg').forEach(i=>i.onclick=()=>i.classList.toggle('zoom'));
+  document.querySelectorAll('.aimg').forEach(i=>i.onclick=()=>i.classList.toggle('zoom')); exBind();
   on('#back5',()=>{st.step=2; render()});
   document.querySelectorAll('[data-gk]').forEach(b=>b.onclick=()=>{const k=b.dataset.gk,o=b.dataset.go; let v=st.ga[k]||''; v=v.includes(o)?v.replace(o,''):v+o; st.ga[k]=v.split('').sort().join(''); const y=window.scrollY; render(); window.scrollTo(0,y);});
   document.querySelectorAll('[data-sk]').forEach(b=>b.onclick=()=>{st.gs[b.dataset.sk]=b.dataset.sv; const y=window.scrollY; render(); window.scrollTo(0,y);});
   on('#gsub',()=>{
     st.gIng=true; const y=window.scrollY; render(); window.scrollTo(0,y);
     const selfWrong=Object.keys(st.gs).filter(k=>st.gs[k]==='x');
-    google.script.run.withSuccessHandler(R=>{st.R=R; st.gIng=false; st.done[st.name+'|'+st.hw]=true; save(); st.step=6; render();})
+    google.script.run.withSuccessHandler(R=>{st.R=R; st.gIng=false; st.done[st.name+'|'+st.hw]=true; delete st.part[st.name+'|'+st.hw]; save(); st.step=6; render();})
       .withFailureHandler(e=>{st.gIng=false; st.gErr=gradeErr(e); st.G=null; render();})
-      .sGradeSubmit({cls:st.cls,name:st.name,hid:st.hw,ans:st.ga,selfWrong});
+      .sGradeSubmit({cls:st.cls,name:st.name,hid:st.hw,ans:st.ga,selfWrong,un:(st.G&&st.G.un)||undefined});
   });
   on('#back',()=>{st.step=Math.max(1,st.step-1); render()});
   on('#sub',()=>{st.step=4; st.send=''; render()});
