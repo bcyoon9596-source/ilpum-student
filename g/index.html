@@ -147,7 +147,9 @@ const cls=()=>CLS.find(c=>c.id===st.cls), hw=()=>(cls()||{hws:[]}).hws.find(h=>h
 function bookType(h){const c=CAT[h.book]; return c?c.t:(String(h.book||'').indexOf('완자')===0?'w':'g');}
 function items(h){const c=CAT[h.book]; if(!c){ if(bookType(h)==='w') return []; const ex=new Set(h.ex||[]), out=[]; for(let n=+h.from;n<=+h.to&&out.length<300;n++){ if(!ex.has(String(n))) out.push({p:0,n,k:String(n),w:false}); } return out; }
   const w=c.t==='w', ex=new Set(h.ex||[]); return c.i.filter(([p,n])=>w?(p>=h.from&&p<=h.to):(n>=h.from&&n<=h.to)).map(([p,n])=>({p,n,k:w?p+'-'+n:String(n),w})).filter(i=>!ex.has(i.k));}
-function showOpt(o){return /[a-e]/.test(o)?'ㄱㄴㄷㄹㅁ'['abcde'.indexOf(o)]:'①②③④⑤⑥⑦⑧'[+o-1]}
+function showOpt(o){return /[a-e]/.test(o)?'ㄱㄴㄷㄹㅁ'['abcde'.indexOf(o)]:o==='0'?'⑩':'①②③④⑤⑥⑦⑧⑨'[+o-1]}
+// 01-01 선택지가 9개·10개인 문제만 ⑨·⑩까지 보임(⑩은 '0'으로 보냄)
+const MANY={'기출PICK 통합과학1':{315:9,634:10,646:9,683:10},'기출PICK 생명과학':{122:9},'기출PICK 중학과학1-1':{86:9,200:9},'기출PICK 중학과학2-2':{127:9,226:9,284:9}};
 function fmtAns(v){return String(v).split('').map(showOpt).join(', ')}
 function loadGrade(){
   st.G=null; st.gErr=''; st.ga={}; st.gs={}; st.gIng=false; render();
@@ -189,7 +191,7 @@ function render(){
         const k=it.k, t=G.types[k], lab=it.w?`${it.p}쪽 ${it.n}번`:`${it.n}번`;
         h+=`<div class="q"><div class="qh">${lab}</div>`;
         if(t){
-          const opts=t==='L'?['a','b','c','d','e']:(t==='8'?['1','2','3','4','5','6','7','8']:['1','2','3','4','5']);
+          const mn=(MANY[x.book]||{})[k]; const opts=mn?[...'1234567890'].slice(0,mn):t==='L'?['a','b','c','d','e']:(t==='8'?['1','2','3','4','5','6','7','8']:['1','2','3','4','5']);
           const cur=st.ga[k]||'';
           h+=`<div class="opts">${opts.map(o=>`<button class="o ${cur.includes(o)?'on':''}" data-gk="${k}" data-go="${o}">${showOpt(o)}</button>`).join('')}</div>`;
         } else {
