@@ -152,20 +152,35 @@ function showOpt(o){return /[a-e]/.test(o)?'ㄱㄴㄷㄹㅁ'['abcde'.indexOf(o)]
 // 01-01 선택지가 9개·10개인 문제만 ⑨·⑩까지 보임(⑩은 '0'으로 보냄)
 const MANY={'기출PICK 통합과학1':{315:9,634:10,646:9,683:10},'기출PICK 생명과학':{122:9},'기출PICK 중학과학1-1':{86:9,200:9},'기출PICK 중학과학2-2':{127:9,226:9,284:9}};
 function fmtAns(v){return String(v).split('').map(showOpt).join(', ')}
+// 채점할 숙제를 고르면 '다음'을 누르기 전에 미리 불러옴. 1분이 지났거나 실패한 것은 다시 부름
+let PRE=null; const PIC={};
+const gKey=()=>[st.cls,st.name,st.hw].join('|');
+function preGrade(){
+  const key=gKey(); if(PRE&&PRE.key===key&&!PRE.err&&Date.now()-PRE.at<60000) return PRE;
+  const p=PRE={key,at:Date.now(),a:{cls:st.cls,name:st.name,hid:st.hw}};
+  google.script.run.withSuccessHandler(G=>{ p.G=G; if(p.good) p.good(G); else loadEx(G,p.a); }).withFailureHandler(e=>{ p.err=e||'x'; if(p.bad) p.bad(p.err); }).sGradeInfo(p.a);
+  return p; }
+function preTry(){ const x=hw(); if(x&&st.name&&(x.g||[]).includes(st.name)&&st.noAuto!==st.hw) preGrade(); }
 function loadGrade(){
   st.G=null; st.gErr=''; st.ga={}; st.gs={}; st.gIng=false; render();
-  google.script.run.withSuccessHandler(G=>{st.G=G; render(); loadEx();}).withFailureHandler(e=>{ if(String(e&&e.message||e).indexOf('no_book')>=0){ st.noAuto=st.hw; st.step=3; render(); return; } st.gErr=gradeErr(e); render();}).sGradeInfo({cls:st.cls,name:st.name,hid:st.hw});   // 정답 자료 없는 교재 → 일반 제출로
+  const p=preGrade(), me=p.key; PRE=null;   // 미리 불러온 것이 있으면 그대로 씀(한 번만)
+  const good=G=>{ if(st.step!==5||gKey()!==me) return; st.G=G; render(); exBind(); loadEx(G,p.a); };
+  const bad=e=>{ if(st.step!==5||gKey()!==me) return; if(String(e&&e.message||e).indexOf('no_book')>=0){ st.noAuto=st.hw; st.step=3; render(); return; } st.gErr=gradeErr(e); render(); };   // 정답 자료 없는 교재 → 일반 제출로
+  if(p.G) good(p.G); else if(p.err) bad(p.err); else { p.good=good; p.bad=bad; }
 }
 // 일부만 한 숙제를 선생님이 채점 허용하면 서버가 남은 문제(G.un)만 알려 줌
 function gItems(){ const u=(st.G&&st.G.un)||[], its=items(hw()); return u.length?its.filter(i=>u.includes(i.k)):its; }
-// 정답 그림이 없는 서술형은 해설 사진을 뒤이어 불러옴(묶음 파일별로 2개씩)
+// 정답 그림이 없는 서술형은 해설 사진을 뒤이어 불러옴(묶음 파일별로 3개씩)
 function exBox(k){ const G=st.G; return G.imgs[k]?`<img class="aimg" src="${G.imgs[k]}" alt="정답">`:(G.exBad||{})[k]?`<div class="muted">정답을 불러오지 못했어요. <button class="link" data-exre="1">다시 불러오기</button></div>`:`<div class="muted">정답 불러오는 중…</div>`; }
 function exDraw(ks){ document.querySelectorAll('[data-ex]').forEach(d=>{ if(ks.includes(d.dataset.ex)) d.innerHTML=exBox(d.dataset.ex); }); exBind(); }
 function exBind(){ document.querySelectorAll('[data-ex] .aimg').forEach(i=>i.onclick=()=>i.classList.toggle('zoom')); document.querySelectorAll('[data-exre]').forEach(b=>b.onclick=()=>{ st.G.exBad={}; exDraw([].concat(...(st.G.ex||[]))); loadEx(); }); }
-function loadEx(){ const G=st.G, a={cls:st.cls,name:st.name,hid:st.hw}, Q=((G&&G.ex)||[]).map(g=>g.filter(k=>!G.imgs[k])).filter(g=>g.length); G.exBad=G.exBad||{};
-  const next=()=>{ const g=Q.shift(); if(!g||st.G!==G) return; const done=r=>{ if(st.G!==G) return; g.forEach(k=>{ const v=((r&&r.imgs)||{})[k]; if(v) G.imgs[k]=v; else G.exBad[k]=1; }); exDraw(g); next(); };
+function loadEx(G,a){ G=G||st.G; a=a||{cls:st.cls,name:st.name,hid:st.hw}; if(!G||G.exOn) return; const id=k=>[a.cls,a.name,a.hid,k].join('|'), on=()=>st.G===G||(PRE&&PRE.G===G); G.exBad=G.exBad||{};
+  [].concat(...(G.ex||[])).forEach(k=>{ if(!G.imgs[k]&&PIC[id(k)]) G.imgs[k]=PIC[id(k)] });
+  const Q=(G.ex||[]).map(g=>g.filter(k=>!G.imgs[k])).filter(g=>g.length); let run=0; if(st.G===G) exDraw([].concat(...(G.ex||[])));
+  const next=()=>{ if(!on()||!Q.length){ if(!run) G.exOn=0; return; } const g=Q.shift(); run++; G.exOn=1;
+    const done=r=>{ run--; g.forEach(k=>{ const v=((r&&r.imgs)||{})[k]; if(v) G.imgs[k]=PIC[id(k)]=v; else G.exBad[k]=1; }); if(st.G===G) exDraw(g); next(); };
     google.script.run.withSuccessHandler(done).withFailureHandler(()=>done(null)).sGradeInfo(Object.assign({keys:g},a)); };
-  next(); next(); }
+  next(); next(); next(); }
 function gradeErr(e){const m=String(e&&e.message||e); return m.indexOf('no_grant')>=0?'채점 허용 기간이 끝났거나 아직 허용되지 않았어요. 선생님께 말씀드려 주세요.':m.indexOf('no_student')>=0?'이름이 명단에 없어요. 선생님께 말씀드려 주세요.':m.indexOf('no_hw')>=0?'이 숙제가 지워졌어요.':'불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.'}
 function save(){try{localStorage.setItem('od_me_o',JSON.stringify({cls:st.cls,name:st.name,done:st.done,part:st.part}))}catch(e){}}
 function rng(h){return bookType(h)==='w'?`${h.from}~${h.to}쪽`:`${h.from}~${h.to}번`}
@@ -260,7 +275,7 @@ function bind(){
   document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{ if(st.g!==b.dataset.g){ st.g=b.dataset.g; st.cls=''; st.name=''; } render()});
   document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{st.cls=b.dataset.c; st.name=''; render()});
   document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{st.name=b.dataset.n; render()});
-  document.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{st.hw=b.dataset.h; st.wrong=new Set(); st.fk=''; render()});
+  document.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{st.hw=b.dataset.h; st.wrong=new Set(); st.fk=''; render(); preTry()});
   document.querySelectorAll('.n').forEach(b=>b.onclick=()=>{const k=b.dataset.k; if(st.pick){ const ks=items(hw()).map(i=>i.k), i=ks.indexOf(k); st.pick=false; st.last=k; st.mid=new Set(ks.filter((x,j)=>j<i&&st.mid.has(x))); st.tool=i===ks.length-1?'u':'w'; unKeys().forEach(x=>st.wrong.delete(x)); stay(); return; } if(st.last&&st.tool==='u'){ if(st.mid.has(k)) st.mid.delete(k); else { st.mid.add(k); st.wrong.delete(k); } stay(); return; } st.wrong.has(k)?st.wrong.delete(k):st.wrong.add(k); b.classList.toggle('on'); $('#sub').textContent=subTxt()});
   const stay=()=>{ const y=window.scrollY; render(); window.scrollTo(0,y); };
   on('#ptAll',()=>{ ptClear(); stay(); }); on('#tlW',()=>{ st.tool='w'; stay(); }); on('#tlU',()=>{ st.tool='u'; stay(); }); on('#ptPart',()=>{ if(!st.last){ st.pick=true; stay(); } }); on('#ptRe',()=>{ st.last=''; st.pick=true; stay(); });
